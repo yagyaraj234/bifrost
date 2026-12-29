@@ -174,3 +174,22 @@ test("a realtime client secret is minted, and a session create is not answered",
   assert.ok(secret.expires_at > Date.now() / 1000, "the secret has not expired");
   assert.equal((await post({}, "/v1/realtime/calls")).status, 404);
 });
+
+test("the OpenRouter decisions fixture returns named refusals with valid peers and billed usage", async (t) => {
+  const post = await startFixture(t);
+  const questions = { check: { type: "noul" }, rank: { type: "choice" } };
+  for (const all of [false, true]) {
+    const model = all ? "upstream-openrouter-all-refusal" : "upstream-openrouter-mixed-refusal";
+    const response = await post({ model, state: "fixture", questions }, "/alpha/decisions", { Authorization: "Bearer test-key" });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      id: "gen-refusal-fixture", model,
+      answers: { check: all ? { type: "refusal" } : { type: "noul", noul: 0.92 }, rank: { type: "refusal" } },
+      usage: { input_tokens: 42, output_tokens: 3, cost: 0.00002 },
+    });
+  }
+  const bad = await post({ model: "upstream-openrouter-mixed-refusal", questions: {} }, "/alpha/decisions", { Authorization: "Bearer test-key" });
+  assert.equal(bad.status, 400);
+  const noAuth = await post({ model: "upstream-openrouter-mixed-refusal", questions }, "/alpha/decisions");
+  assert.equal(noAuth.status, 401);
+});

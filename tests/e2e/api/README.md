@@ -27,6 +27,24 @@ newman run tests/e2e/api/collections/provider-harness.json \
 The folder is skipped unless `providerErrorFixture=1`. Inline-script regression
 checks are included in `node tests/e2e/api/collections/collection-scripts.test.mjs`.
 
+## OpenRouter per-question refusals
+
+Folder 605 uses only local fixture models on OpenRouter's native decisions
+endpoint. It covers normalized list and map responses, the Typesafe native shape
+and the OpenAI SDK shape. The fixture returns an explicit refusal, never a
+synthetic numeric judgment for the declined question; the gateway must preserve
+the other answers and normalized usage/cost. The cases are skipped unless
+`providerErrorFixture=1`. Start the fixture and isolated gateway on the
+`provider-error-fixture.config.json` profile as in
+[Provider 5xx failover](#provider-5xx-failover-and-429-retry-hint-propagation),
+then run the scoped fixture harness:
+
+```bash
+make run-provider-harness-test PROVIDER=openrouter FEATURE="openrouter decision refusal fixture" BASE_URL=http://localhost:8790 PROVIDER_ERROR_FIXTURE=1 COMPAT=off DB_VERIFY=0 SKIP_STREAM_CANCEL=1
+```
+
+Never run these cases against a gateway configured with real provider accounts.
+
 ## Provider secret redaction
 
 The API management collection's `Provider Secret Redaction` folder covers every

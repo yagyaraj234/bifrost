@@ -417,6 +417,16 @@ func isJSONNull(value any) bool {
 // answered with its boolean, and probabilities follow the question's choice or
 // level order.
 func ToBifrostDecisionResponse(resp *TypesafeDecisionResponse, request *schemas.BifrostDecisionRequest) (*schemas.BifrostDecisionResponse, *schemas.BifrostError) {
+	return toBifrostDecisionResponse(resp, request, false)
+}
+
+// ToBifrostDecisionResponseWithRefusals is the systemone converter for providers
+// that document refusal as a per-question outcome instead of a typed value.
+func ToBifrostDecisionResponseWithRefusals(resp *TypesafeDecisionResponse, request *schemas.BifrostDecisionRequest) (*schemas.BifrostDecisionResponse, *schemas.BifrostError) {
+	return toBifrostDecisionResponse(resp, request, true)
+}
+
+func toBifrostDecisionResponse(resp *TypesafeDecisionResponse, request *schemas.BifrostDecisionRequest, preserveRefusals bool) (*schemas.BifrostDecisionResponse, *schemas.BifrostError) {
 	names, err := schemas.DecisionQuestionNames(request.Questions)
 	if err != nil {
 		return nil, providerUtils.NewBifrostOperationError(err.Error(), nil)
@@ -429,6 +439,12 @@ func ToBifrostDecisionResponse(resp *TypesafeDecisionResponse, request *schemas.
 			return nil, providerUtils.NewBifrostOperationError(fmt.Sprintf("typesafe returned no answer for question %q", name), nil)
 		}
 		if expected := typesafeQuestionTypes[question.Type]; native.Type != expected {
+			if preserveRefusals && expected != "" && native.Type == string(schemas.DecisionTypeRefusal) {
+				// A refusal is unanswered, so it must not carry any judgment,
+				// probability or confidence fields even if the provider sends them.
+				answers = append(answers, schemas.DecisionAnswer{Type: schemas.DecisionTypeRefusal, Name: question.Name})
+				continue
+			}
 			return nil, providerUtils.NewBifrostOperationError(fmt.Sprintf("typesafe answered question %q as %q; expected %q", name, native.Type, expected), nil)
 		}
 

@@ -38,14 +38,16 @@ func ToOpenRouterDecisionRequest(request *schemas.BifrostDecisionRequest) (*Open
 }
 
 // ToBifrostDecisionResponse converts a native decisions response into
-// Bifrost's decision shape. The billed cost is carried on usage so cost
-// tracking uses OpenRouter's figure instead of a datasheet estimate.
+// Bifrost's decision shape. OpenRouter can return a per-question refusal,
+// which remains unanswered while other answers are preserved. The billed cost
+// is carried on usage so cost tracking uses OpenRouter's figure instead of a
+// datasheet estimate.
 func ToBifrostDecisionResponse(resp *OpenRouterDecisionResponse, request *schemas.BifrostDecisionRequest) (*schemas.BifrostDecisionResponse, *schemas.BifrostError) {
 	native := &typesafe.TypesafeDecisionResponse{Model: resp.Model, Answers: resp.Answers}
 	if resp.Usage != nil {
 		native.Usage = &resp.Usage.TypesafeUsage
 	}
-	bifrostResp, bifrostErr := typesafe.ToBifrostDecisionResponse(native, request)
+	bifrostResp, bifrostErr := typesafe.ToBifrostDecisionResponseWithRefusals(native, request)
 	if bifrostErr != nil {
 		return nil, bifrostErr
 	}

@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	bifrost "github.com/maximhq/bifrost/core"
@@ -214,6 +216,155 @@ func TestToBifrostDecisionResponse_CostOnlyWhenBilled(t *testing.T) {
 				t.Errorf("cost must stay nil so the datasheet prices the request, got %+v", resp.Usage.Cost)
 			}
 		})
+	}
+}
+
+func TestToBifrostDecisionResponse_Refusal(t *testing.T) {
+	request := newDecisionRequest("openai/gpt-6-luna-decisions")
+	for _, tc := range []struct {
+		name    string
+		answers string
+		refused []int
+		wantErr string
+	}{
+		{
+			name:    "mixed answers",
+			answers: `{"is_frustrated":{"type":"noul","noul":0.92},"category":{"type":"refusal"},"urgency":{"type":"score","score":0.99,"confidence":0.98}}`,
+			refused: []int{1},
+		},
+		{
+			name:    "all refused",
+			answers: `{"is_frustrated":{"type":"refusal"},"category":{"type":"refusal"},"urgency":{"type":"refusal"}}`,
+			refused: []int{0, 1, 2},
+		},
+		{
+			name:    "refusal carries no score or metadata",
+			answers: `{"is_frustrated":{"type":"refusal","noul":0.92,"confidence":0.9},"category":{"type":"refusal","choice":"billing","probabilities":{"billing":0.9}},"urgency":{"type":"refusal","score":0.99,"legend":{"1":"urgent"}}}`,
+			refused: []int{0, 1, 2},
+		},
+		{
+			name:    "missing answer",
+			answers: `{"is_frustrated":{"type":"refusal"},"category":{"type":"refusal"}}`,
+			wantErr: "no answer for question \"urgency\"",
+		},
+		{
+			name:    "unexpected answer type",
+			answers: `{"is_frustrated":{"type":"refusal"},"category":{"type":"score","score":0.9},"urgency":{"type":"refusal"}}`,
+			wantErr: "answered question \"category\" as \"score\"; expected \"choice\"",
+		},
+		{
+			name:    "null answer",
+			answers: `{"is_frustrated":null,"category":{"type":"refusal"},"urgency":{"type":"refusal"}}`,
+			wantErr: "expected \"noul\"",
+		},
+		{
+			name:    "missing choice value",
+			answers: `{"is_frustrated":{"type":"refusal"},"category":{"type":"choice"},"urgency":{"type":"refusal"}}`,
+			wantErr: "choice answer for question \"category\" carries no value",
+		},
+		{
+			name:    "out of range probability",
+			answers: `{"is_frustrated":{"type":"noul","noul":1.2},"category":{"type":"refusal"},"urgency":{"type":"refusal"}}`,
+			wantErr: "outside [0,1]",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var native openrouter.OpenRouterDecisionResponse
+			body := fmt.Sprintf(`{"id":"gen-refusal","model":"fixture-model","answers":%s,"usage":{"input_tokens":42,"output_tokens":3,"cost":0.00002}}`, tc.answers)
+			if err := json.Unmarshal([]byte(body), &native); err != nil {
+				t.Fatal(err)
+			}
+			response, bifrostErr := openrouter.ToBifrostDecisionResponse(&native, request)
+			if tc.wantErr != "" {
+				if response != nil || bifrostErr == nil || bifrostErr.Error == nil || !strings.Contains(bifrostErr.Error.Message, tc.wantErr) {
+					t.Fatalf("want error %q, got response %+v, error %+v", tc.wantErr, response, bifrostErr)
+				}
+				return
+			}
+			if bifrostErr != nil {
+				t.Fatalf("decision refusal must be returned as unanswered: %+v", bifrostErr.Error.Message)
+			}
+			if response.ID != "gen-refusal" || response.Model != "fixture-model" || len(response.Answers) != len(request.Questions) {
+				t.Fatalf("response identity or answer count changed: %+v", response)
+			}
+			if response.Usage == nil || response.Usage.PromptTokens != 42 || response.Usage.CompletionTokens != 3 || response.Usage.TotalTokens != 45 ||
+				response.Usage.Cost == nil || response.Usage.Cost.TotalCost != 0.00002 {
+				t.Fatalf("usage or billed cost lost: %+v", response.Usage)
+			}
+			for i, answer := range response.Answers {
+				if answer.Name == nil || *answer.Name != *request.Questions[i].Name {
+					t.Fatalf("answer order or name changed: %+v", answer)
+				}
+				if slices.Contains(tc.refused, i) {
+					want := schemas.DecisionAnswer{Type: schemas.DecisionTypeRefusal, Name: request.Questions[i].Name}
+					if !reflect.DeepEqual(answer, want) {
+						t.Errorf("refusal must carry only its type and name, got %+v", answer)
+					}
+					encoded, err := json.Marshal(typesafe.ToTypesafeAnswers(response.Answers)[*answer.Name])
+					if err != nil || string(encoded) != `{"type":"refusal"}` {
+						t.Errorf("native refusal lost or has a fabricated value: %s, %v", encoded, err)
+					}
+				} else {
+					switch i {
+					case 0:
+						if answer.Type != schemas.DecisionTypePredicate || answer.Probability == nil || *answer.Probability != 0.92 {
+							t.Errorf("predicate answer changed: %+v", answer)
+						}
+					case 2:
+						if answer.Type != schemas.DecisionTypeScore || answer.Score == nil || *answer.Score != 0.99 || answer.Confidence == nil || *answer.Confidence != 0.98 {
+							t.Errorf("score answer changed: %+v", answer)
+						}
+					}
+				}
+			}
+			// Other systemone providers keep their existing strict answer contract.
+			_, strictErr := typesafe.ToBifrostDecisionResponse(&typesafe.TypesafeDecisionResponse{Answers: native.Answers}, request)
+			if strictErr == nil {
+				t.Fatal("the strict Typesafe converter must not change behaviour")
+			}
+		})
+	}
+}
+
+func TestDecision_ProviderRefusalIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/alpha/decisions" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-api-key" {
+			t.Errorf("unexpected authorization header")
+		}
+		var body struct {
+			Model     string                               `json:"model"`
+			Questions map[string]typesafe.TypesafeQuestion `json:"questions"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("invalid native request: %v", err)
+		}
+		if body.Model != "openai/gpt-6-luna-decisions" || body.Questions["is_frustrated"].Type != "noul" ||
+			body.Questions["category"].Type != "choice" || body.Questions["urgency"].Type != "score" {
+			t.Errorf("native request changed: %+v", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"id":"gen-refusal","model":"fixture-model","answers":{"is_frustrated":{"type":"noul","noul":0.92},"category":{"type":"refusal"},"urgency":{"type":"score","score":0.99,"confidence":0.98}},"usage":{"input_tokens":42,"output_tokens":3,"cost":0.00002}}`)
+	}))
+	defer server.Close()
+	provider := newDecisionTestProvider(server.URL)
+	ctx := schemas.NewBifrostContext(context.Background(), schemas.NoDeadline)
+	resp, bifrostErr := provider.Decision(ctx, schemas.Key{Value: schemas.SecretVar{Val: "test-api-key"}}, newDecisionRequest("openai/gpt-6-luna-decisions"))
+	if bifrostErr != nil {
+		t.Fatalf("refusal must remain an unanswered decision: %+v", bifrostErr.Error.Message)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected one native provider call, got %d", calls.Load())
+	}
+	if len(resp.Answers) != 3 || resp.Answers[1].Type != schemas.DecisionTypeRefusal || resp.Answers[1].Choice != nil || resp.Answers[1].Probability != nil || resp.Answers[1].Score != nil {
+		t.Fatalf("wrong refusal response: %+v", resp.Answers)
+	}
+	if resp.Usage == nil || resp.Usage.Cost == nil || resp.Usage.Cost.TotalCost != 0.00002 {
+		t.Fatalf("billed usage lost: %+v", resp.Usage)
 	}
 }
 

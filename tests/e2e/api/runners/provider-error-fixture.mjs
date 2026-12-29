@@ -226,7 +226,7 @@ const server = http.createServer((req, res) => {
 	if (req.method === "POST" && path === "/v1/realtime/client_secrets") {
 		return send(200, {}, JSON.stringify({ value: "ek_fixture", expires_at: Math.floor(Date.now() / 1000) + 600 }));
 	}
-	if (req.method !== "POST" || (path !== "/v1/chat/completions" && path !== "/openai/v1/chat/completions" && path !== "/v1/responses" && path !== "/v1/live/sessions" && path !== "/v1/messages" && path !== "/v1/embeddings" && path !== "/v1/decisions")) {
+	if (req.method !== "POST" || (path !== "/v1/chat/completions" && path !== "/openai/v1/chat/completions" && path !== "/v1/responses" && path !== "/v1/live/sessions" && path !== "/v1/messages" && path !== "/v1/embeddings" && path !== "/v1/decisions" && path !== "/alpha/decisions")) {
 		return send(404, {}, errorBody("not found", "invalid_request_error", "not_found"));
 	}
 	const chunks = [];
@@ -305,6 +305,25 @@ const server = http.createServer((req, res) => {
 				model,
 				data: inputs.map((input, index) => ({ object: "embedding", index, embedding: tierVector(input) })),
 				usage: { prompt_tokens: inputs.length, total_tokens: inputs.length },
+			}));
+		}
+		// OpenRouter decisions can explicitly decline a named question while
+		// returning the other typed answers and billing for the same request.
+		if (path === "/alpha/decisions") {
+			if (auth !== "Bearer test-key") {
+				return send(401, {}, errorBody("Incorrect API key provided", "invalid_request_error", "invalid_api_key"));
+			}
+			if (model !== "upstream-openrouter-mixed-refusal" && model !== "upstream-openrouter-all-refusal") {
+				return send(404, {}, errorBody(`unknown fixture model ${model}`, "invalid_request_error", "model_not_found"));
+			}
+			if (parsed.questions?.check?.type !== "noul" || parsed.questions?.rank?.type !== "choice" || Object.keys(parsed.questions).length !== 2) {
+				return send(400, {}, errorBody("expected the native named noul and choice questions", "invalid_request_error", "invalid_questions"));
+			}
+			const check = model === "upstream-openrouter-all-refusal" ? { type: "refusal" } : { type: "noul", noul: 0.92 };
+			return send(200, {}, JSON.stringify({
+				id: "gen-refusal-fixture", model,
+				answers: { check, rank: { type: "refusal" } },
+				usage: { input_tokens: 42, output_tokens: 3, cost: 0.00002 },
 			}));
 		}
 		if (path === "/v1/decisions") {

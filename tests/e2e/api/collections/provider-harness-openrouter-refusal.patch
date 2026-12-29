@@ -1,0 +1,289 @@
+diff --git a/tests/e2e/api/collections/provider-harness.json b/tests/e2e/api/collections/provider-harness.json
+index 371e098..164b302 100644
+--- a/tests/e2e/api/collections/provider-harness.json
++++ b/tests/e2e/api/collections/provider-harness.json
+@@ -405488,6 +405488,284 @@
+           "response": []
+         }
+       ]
++    },
++    {
++      "name": "605. OpenRouter decision refusals (openrouter decision refusal fixture) (#11646)",
++      "description": "Local synthetic fixture only; no live provider calls. Start provider-error-fixture.mjs and an isolated gateway on provider-error-fixture.config.json; enable providerErrorFixture=1. The OpenRouter /alpha/decisions fixture explicitly declines the rank question and returns either a valid check judgment or a refusal. Native normalized, map, Typesafe, and OpenAI SDK routes preserve the refusal as unanswered; numeric answers and normalized billing stay intact.",
++      "item": [
++        {
++          "name": "605.1 openrouter/upstream-openrouter-mixed-refusal /v1/decisions ordered mixed answers (openrouter decision refusal fixture) - #11646",
++          "event": [
++            {
++              "listen": "prerequest",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "if (pm.variables.get('providerErrorFixture') !== '1') {",
++                  "  pm.execution.skipRequest();",
++                  "}"
++                ]
++              }
++            },
++            {
++              "listen": "test",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "pm.test('decision request succeeds', function () {",
++                  "  pm.expect(pm.response.code, 'decision failed: ' + pm.response.text()).to.eql(200);",
++                  "});",
++                  "var body = pm.response.json();",
++                  "pm.test('ordered answers preserve the answered question and the refusal', function () {",
++                  "  pm.expect(body.answers).to.be.an('array').with.lengthOf(2);",
++                  "  pm.expect(body.answers[0].name).to.eql('check');",
++                  "  pm.expect(body.answers[0].type).to.eql('predicate');",
++                  "  pm.expect(body.answers[0].probability).to.eql(0.92);",
++                  "  pm.expect(body.answers[1]).to.deep.eql({ type: 'refusal', name: 'rank' });",
++                  "});",
++                  "pm.test('normalized billing is preserved', function () {",
++                  "  pm.expect(body.id).to.eql('gen-refusal-fixture');",
++                  "  pm.expect(body.usage.prompt_tokens).to.eql(42);",
++                  "  pm.expect(body.usage.completion_tokens).to.eql(3);",
++                  "  pm.expect(body.usage.total_tokens).to.eql(45);",
++                  "  pm.expect(body.usage.cost.total_cost).to.eql(0.00002);",
++                  "});"
++                ]
++              }
++            }
++          ],
++          "request": {
++            "method": "POST",
++            "header": [
++              {
++                "key": "Content-Type",
++                "value": "application/json"
++              }
++            ],
++            "body": {
++              "mode": "raw",
++              "raw": "{\n  \"model\": \"openrouter/upstream-openrouter-mixed-refusal\",\n  \"input\": \"Fixture text\",\n  \"questions\": [\n    {\n      \"type\": \"predicate\",\n      \"name\": \"check\",\n      \"instructions\": \"Does the sample contain text?\"\n    },\n    {\n      \"type\": \"choice\",\n      \"name\": \"rank\",\n      \"instructions\": \"Select one category\",\n      \"choices\": [\n        {\n          \"value\": \"a\",\n          \"description\": \"First category\"\n        },\n        {\n          \"value\": \"b\",\n          \"description\": \"Second category\"\n        }\n      ]\n    }\n  ]\n}",
++              "options": {
++                "raw": {
++                  "language": "json"
++                }
++              }
++            },
++            "url": {
++              "raw": "{{baseUrl}}/v1/decisions",
++              "host": [
++                "{{baseUrl}}"
++              ],
++              "path": [
++                "v1",
++                "decisions"
++              ]
++            }
++          },
++          "response": []
++        },
++        {
++          "name": "605.2 openrouter/upstream-openrouter-all-refusal /v1/decisions map-form all-refusal (openrouter decision refusal fixture) - #11646",
++          "event": [
++            {
++              "listen": "prerequest",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "if (pm.variables.get('providerErrorFixture') !== '1') {",
++                  "  pm.execution.skipRequest();",
++                  "}"
++                ]
++              }
++            },
++            {
++              "listen": "test",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "pm.test('decision request succeeds', function () {",
++                  "  pm.expect(pm.response.code, 'decision failed: ' + pm.response.text()).to.eql(200);",
++                  "});",
++                  "var body = pm.response.json();",
++                  "pm.test('map-form refusals carry no judgment', function () {",
++                  "  pm.expect(body.answers).to.deep.eql({check:{kind:'refusal',value:null},rank:{kind:'refusal',value:null}});",
++                  "});",
++                  "pm.test('normalized billing is preserved', function () {",
++                  "  pm.expect(body.id).to.eql('gen-refusal-fixture');",
++                  "  pm.expect(body.usage.prompt_tokens).to.eql(42);",
++                  "  pm.expect(body.usage.completion_tokens).to.eql(3);",
++                  "  pm.expect(body.usage.total_tokens).to.eql(45);",
++                  "  pm.expect(body.usage.cost.total_cost).to.eql(0.00002);",
++                  "});"
++                ]
++              }
++            }
++          ],
++          "request": {
++            "method": "POST",
++            "header": [
++              {
++                "key": "Content-Type",
++                "value": "application/json"
++              }
++            ],
++            "body": {
++              "mode": "raw",
++              "raw": "{\n  \"model\": \"openrouter/upstream-openrouter-all-refusal\",\n  \"state\": \"Fixture text\",\n  \"questions\": {\n    \"check\": {\n      \"kind\": \"noul\",\n      \"instructions\": \"Does the sample contain text?\"\n    },\n    \"rank\": {\n      \"kind\": \"choice\",\n      \"instructions\": \"Select one category\",\n      \"criteria\": {\n        \"a\": \"First category\",\n        \"b\": \"Second category\"\n      }\n    }\n  }\n}",
++              "options": {
++                "raw": {
++                  "language": "json"
++                }
++              }
++            },
++            "url": {
++              "raw": "{{baseUrl}}/v1/decisions",
++              "host": [
++                "{{baseUrl}}"
++              ],
++              "path": [
++                "v1",
++                "decisions"
++              ]
++            }
++          },
++          "response": []
++        },
++        {
++          "name": "605.3 openrouter/upstream-openrouter-mixed-refusal /typesafe/v1/systemone native mixed answers (openrouter decision refusal fixture) - #11646",
++          "event": [
++            {
++              "listen": "prerequest",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "if (pm.variables.get('providerErrorFixture') !== '1') {",
++                  "  pm.execution.skipRequest();",
++                  "}"
++                ]
++              }
++            },
++            {
++              "listen": "test",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "pm.test('decision request succeeds', function () {",
++                  "  pm.expect(pm.response.code, 'decision failed: ' + pm.response.text()).to.eql(200);",
++                  "});",
++                  "var body = pm.response.json();",
++                  "pm.test('native map preserves the unanswered rank without a value', function () {",
++                  "  pm.expect(body.answers).to.deep.eql({check:{type:'noul',noul:0.92},rank:{type:'refusal'}});",
++                  "});",
++                  "pm.test('native token usage is preserved', function () {",
++                  "  pm.expect(body.usage.input_tokens).to.eql(42);",
++                  "  pm.expect(body.usage.output_tokens).to.eql(3);",
++                  "});"
++                ]
++              }
++            }
++          ],
++          "request": {
++            "method": "POST",
++            "header": [
++              {
++                "key": "Content-Type",
++                "value": "application/json"
++              }
++            ],
++            "body": {
++              "mode": "raw",
++              "raw": "{\n  \"model\": \"openrouter/upstream-openrouter-mixed-refusal\",\n  \"state\": \"Fixture text\",\n  \"questions\": {\n    \"check\": {\n      \"type\": \"noul\",\n      \"instructions\": \"Does the sample contain text?\"\n    },\n    \"rank\": {\n      \"type\": \"choice\",\n      \"instructions\": \"Select one category\",\n      \"criteria\": {\n        \"a\": \"First category\",\n        \"b\": \"Second category\"\n      }\n    }\n  }\n}",
++              "options": {
++                "raw": {
++                  "language": "json"
++                }
++              }
++            },
++            "url": {
++              "raw": "{{baseUrl}}/typesafe/v1/systemone",
++              "host": [
++                "{{baseUrl}}"
++              ],
++              "path": [
++                "typesafe",
++                "v1",
++                "systemone"
++              ]
++            }
++          },
++          "response": []
++        },
++        {
++          "name": "605.4 openrouter/upstream-openrouter-mixed-refusal /openai/v1/decisions native SDK mixed answers (openrouter decision refusal fixture) - #11646",
++          "event": [
++            {
++              "listen": "prerequest",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "if (pm.variables.get('providerErrorFixture') !== '1') {",
++                  "  pm.execution.skipRequest();",
++                  "}"
++                ]
++              }
++            },
++            {
++              "listen": "test",
++              "script": {
++                "type": "text/javascript",
++                "exec": [
++                  "pm.test('decision request succeeds', function () {",
++                  "  pm.expect(pm.response.code, 'decision failed: ' + pm.response.text()).to.eql(200);",
++                  "});",
++                  "var body = pm.response.json();",
++                  "pm.test('ordered answers preserve the answered question and the refusal', function () {",
++                  "  pm.expect(body.answers).to.be.an('array').with.lengthOf(2);",
++                  "  pm.expect(body.answers[0].name).to.eql('check');",
++                  "  pm.expect(body.answers[0].type).to.eql('predicate');",
++                  "  pm.expect(body.answers[0].probability).to.eql(0.92);",
++                  "  pm.expect(body.answers[1]).to.deep.eql({ type: 'refusal', name: 'rank' });",
++                  "});",
++                  "pm.test('native token usage is preserved', function () {",
++                  "  pm.expect(body.usage.input_tokens).to.eql(42);",
++                  "  pm.expect(body.usage.output_tokens).to.eql(3);",
++                  "});"
++                ]
++              }
++            }
++          ],
++          "request": {
++            "method": "POST",
++            "header": [
++              {
++                "key": "Content-Type",
++                "value": "application/json"
++              }
++            ],
++            "body": {
++              "mode": "raw",
++              "raw": "{\n  \"model\": \"openrouter/upstream-openrouter-mixed-refusal\",\n  \"input\": \"Fixture text\",\n  \"questions\": [\n    {\n      \"type\": \"predicate\",\n      \"name\": \"check\",\n      \"instructions\": \"Does the sample contain text?\"\n    },\n    {\n      \"type\": \"choice\",\n      \"name\": \"rank\",\n      \"instructions\": \"Select one category\",\n      \"choices\": [\n        {\n          \"value\": \"a\",\n          \"description\": \"First category\"\n        },\n        {\n          \"value\": \"b\",\n          \"description\": \"Second category\"\n        }\n      ]\n    }\n  ]\n}",
++              "options": {
++                "raw": {
++                  "language": "json"
++                }
++              }
++            },
++            "url": {
++              "raw": "{{baseUrl}}/openai/v1/decisions",
++              "host": [
++                "{{baseUrl}}"
++              ],
++              "path": [
++                "openai",
++                "v1",
++                "decisions"
++              ]
++            }
++          },
++          "response": []
++        }
++      ]
+     }
+   ]
+ }
